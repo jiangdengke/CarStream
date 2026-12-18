@@ -22,21 +22,19 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| Python 配置、信令与启停测试 | 板端隔离执行 36 项全部通过，含本机供流鉴权隔离、双端口启停和公网策略回归 |
+| Python 配置、信令与启停测试 | 本地 38 项（macOS 跳过 10 项 Linux 启停测试）与板端单测全部通过，含双 TURN（UDP + TCP）校验、本机 8081 供流隔离与公网策略回归 |
 | 播放器恢复逻辑 | 本地 15 项 JavaScript 测试通过，包含中文错误提示、测试画面标识及旧界面测试参数清理；已部署 Firefox 零帧计数兼容及 Cursor 呈现回调受抑制时的误断开修复，使用实际解码帧交叉检查；不代表所有黑屏或 RTSP 断流已解决 |
 | 原生 WebRTC 测试源回环 | 已收到至少 10 个解码帧，验证 RTP 包不超过 1200 字节 |
-| 原生丢包恢复与资源释放 | 可控丢包后收到同序号 RTX 并继续解码；十轮真实 TURN 候选分配后关闭，描述符均为 17 |
+| 原生丢包恢复与资源释放 | 可控丢包后收到同序号 RTX 并继续解码；在 `ICE_POLICY=all` + 双 TURN（UDP + TCP）并关闭 `libnice` UPnP 探测下，十轮真实中继候选分配后关闭，描述符均稳定为 17 |
 | 浏览器测试彩条 | 已验证播放、刷新重连和两个页面同时观看 |
-| 真实摄像头取流 | 已确认 H.265 Main、2304×1296、20 帧/秒，浏览器出现过真实画面 |
+| 真实摄像头取流 | 已确认 H.265 Main、2304×1296、20 帧/秒；本机供流 `127.0.0.1:8081/ws` 解码 100 帧（`host/host`），浏览器已呈现真实画面 |
 | 720p 低带宽隔离播放 | 300 秒解码 6031 帧，最长帧间隔 1.556 秒，通过隔离验收；不等同完整公网或浏览器验收 |
-| 完整公网连续播放 | **未通过**：300 秒解码 4846 帧，没有重连，但最长帧间隔 2.183 秒，超过两秒限值 |
-| 公网当前可达性 | HTTP IP:7777 原分辨率可播放；后续十分钟无断开或误重连，但仍有短暂停顿，历史真实信令关闭根因未确认；已按授权部署关闭诊断，两秒呈现连续性及长期稳定性未通过 |
+| 完整公网连续播放 | **未通过长期验收**：原云机 300 秒测试最长帧间隔 2.183 秒超限；迁移 `company`（`47.117.13.54`）并切至 STUN + 双 TURN（UDP 优先 / TCP 自动回退）后，强制纯 TURN/UDP 中继 25.26 秒解码 514 帧（20.3 fps，最大帧间隔 1.521 秒），强制 TCP 回退亦通过短测，但尚未完成 300 秒以上公网浏览器连续验收 |
+| 公网当前可达性 | 2026-12-18 已迁至 `company`（`http://47.117.13.54/`，80 端口，原生 Ubuntu 22.04 `nginx` + `coturn`），公网 HTTP/WebSocket、STUN、TURN/UDP 与 TURN/TCP 回退均已验证可达，本机 8081 供流保持独立直连 |
 
-旧板子最后确认的部署使用真实摄像头、原生重传和 720p / 350 kbps 档位，随后远程连接与反向隧道不可达。2026-11-19 公网已切换到新板子，保留原分辨率与新版硬件运行时；已验证公网真实画面交付，但两秒帧间隔的连续性目标仍未通过，不代表卡顿根因已修复。
+旧云机 `8.130.208.68` 已停用不可达。2026-12-18 公网入口已迁移到新云机 `company`（**http://47.117.13.54/**，80 端口）并启用原生 `nginx`、`coturn` 与 STUN + 双 TURN（UDP 优先、TCP 自动回退，`ICE_POLICY=all`），保留原分辨率（`2304×1296`）、强令牌与同源校验，用户已明确接受 HTTP 明文传输风险。板子摄像头静态 IP（`192.168.11.88/24`）已同步迁至实际插线的 `enP2p33s0`。短测验收通过不代表跨网络长期零卡顿；访问方式见下方“公网访问与安全”。
 
-当前独立公网入口为 **http://8.130.208.68:7777** 和 TURN/TCP，保留强令牌与同源校验。用户已确认放弃域名和 HTTPS，并接受令牌、TURN 凭据与信令明文传输风险。已部署会话释放、后续 SSRC 连接、NACK/RTX、低带宽硬件档位，以及单独授权的专用隧道账号心跳修复。隔离验收通过不代表整体稳定；后续断连也不能仅凭远程不可达归因于路由器、运营商或 Clash。访问方式见下方“公网访问与安全”。
-
-具体证据见 [progress.md](progress.md)，部署现状见[摄像头源试运行记录](docs/deployment.md#current-camera-source-trial)。
+具体证据见 [progress.md](progress.md)，部署与回滚记录见[company 迁移与双 TURN 记录](docs/deployment.md#cloud-migration-to-company-enp2p33s0-camera-nic-and-dual-turn-fallback-2026-12-18)。
 
 ## 运行环境
 
@@ -104,23 +102,23 @@ ssh -N -L 127.0.0.1:18080:127.0.0.1:8080 cat@BOARD_IP
 
 **SSH 转发只承载网页和信令，不承载 WebRTC 媒体。** 视频仍需要可达的 ICE 直连路径或 TURN 中继。
 
-以上本机访问方式适用于未设置 `PUBLIC_ORIGIN` 的私有配置。当前已部署服务固定校验 `http://8.130.208.68:7777` Origin，请从这个 HTTP 地址观看；本机或旧 SSH 页面可能打开，但“开始观看”会因来源不符被拒绝，不要为此关闭同源校验。
+以上本机访问方式适用于未设置 `PUBLIC_ORIGIN` 的私有配置。当前已部署服务固定校验 `http://47.117.13.54` Origin，请从这个 HTTP 地址观看；本机或旧 SSH 页面可能打开，但“开始观看”会因来源不符被拒绝，不要为此关闭同源校验。
 
 ## 启动、停止与重启
 
 以下服务命令在 **Ubuntu 板子上使用 Bash 执行**，依赖系统的 `ss` 和 `flock`。
 
-**2026-11-19 新板子**为 `linaro@192.168.50.84`，项目已直接安装到 `~/magnet_car_project/cam`，原有 `__init__.py` 保留。在新板子上先执行：
+**当前板子**为 `linaro@192.168.0.100`（Wi-Fi 亦在线于 `192.168.50.84`），项目安装在 `~/magnet_car_project/cam`，原有 `__init__.py` 保留。登录板子后先执行：
 
 ```bash
 cd ~/magnet_car_project/cam
 ```
 
-新板子已按要求使用当前新版 Rockchip 插件和配套新版 MPP，独立安装，不覆盖系统厂商库。已从此前的 `inter_video.py` 找回并复用原摄像头凭据，服务使用真实 H.265 源后台运行，保留原分辨率档位。原生 WebRTC 客户端已解码 2304×1296 真实画面，但一分钟连续播放检查中途断流，不能宣称稳定。27 项测试、原生合成 WebRTC、重传与清理检查通过。
+板子使用新版 Rockchip 插件和配套新版 MPP（独立安装，不覆盖系统厂商库），通过 `enP2p33s0`（静态 `192.168.11.88/24`）直连真实 H.265 摄像头（`192.168.11.83:554`），保留原分辨率档位，同时开启 `127.0.0.1:8081` 独立本机后端供流。
 
-新板子现已接入阿里云公网入口 **http://8.130.208.68:7777**，输入原有的新板子网页令牌即可 Connect；旧板子的公网令牌不再有效。Cursor 浏览器已通过 TURN/TCP 中继呈现原分辨率真实画面，但仍有停顿，不能宣称长期稳定。隧道已配置自动重连、开机启动和 linger，但应用本身仍需手动启动。原本的 `http://127.0.0.1:18080` 页面因固定公网 Origin，已不能直接连接，不要为此关闭同源校验。HTTP 不再使用证书，也不保护令牌和信令传输。
+当前公网入口已迁至 `company`（**http://47.117.13.54/**，80 端口），使用 STUN + 双 TURN（UDP 优先，UDP 被封时自动回退 TCP，`ICE_POLICY=all`）。隧道单元 `carstream-tunnel.service` 已配置自动重连、开机启动和 linger；板子同时配置了系统级 `carstream.service` 调用 `start.sh`/`stop.sh` 开机拉起。原本的 `http://127.0.0.1:18080` 页面因固定公网 Origin，已不能直接连接，不要为此关闭同源校验。HTTP 不使用证书，也不保护令牌和信令传输。
 
-迁移、验证结果及回滚方式见[新板子公网切换记录](docs/deployment.md#replacement-board-public-cutover-2026-11-19)；插件版本见[新版运行时记录](docs/deployment.md#latest-isolated-media-runtime-and-real-camera-startup)。已创建的 `.env` 和 `.venv` 不要覆盖。
+迁移、验证结果及回滚方式见[company 迁移与双 TURN 记录](docs/deployment.md#cloud-migration-to-company-enp2p33s0-camera-nic-and-dual-turn-fallback-2026-12-18)；插件版本见[新版运行时记录](docs/deployment.md#latest-isolated-media-runtime-and-real-camera-startup)。已创建的 `.env` 和 `.venv` 不要覆盖。
 
 旧板子的历史发布目录为 `/home/cat/carstream-20261117T060914Z`；仅操作旧板子时使用下方示例路径。不要在新板子上直接运行仍硬编码 `/home/cat` 的 `scripts/sync-board.sh`。
 
@@ -212,7 +210,7 @@ tail -n 50 "$latest_log"
 | `VIDEO_PROFILE` | 默认 `original` 保留原分辨率与约 1500 kbps 转码目标；`low-bandwidth` 在 H.265 转码时输出 1280×720、350 kbps，MPP 使用 300–400 kbps CBR 范围；H.264 摄像头透传不支持此档位 |
 | `PUBLIC_ORIGIN` | 浏览器访问的精确来源，如 `https://video.example.com`，不带路径或末尾斜杠 |
 | `STUN_URL` | 可选，格式为 `stun://host:port` |
-| `TURN_URL` | 可选，格式为 `turn[s]://username:password@host:port`，支持 `?transport=tcp` 或 `?transport=udp`，`turns` 只允许 TCP；凭据中的保留字符需要百分号编码 |
+| `TURN_URL` | 可选，格式为 `turn[s]://username:password@host:port`，支持 `?transport=tcp` 或 `?transport=udp`，`turns` 只允许 TCP；支持用英文逗号分隔多个 TURN 地址（按顺序下发，推荐 UDP 在前、TCP 在后自动回退）；凭据中的保留字符（含逗号）需要百分号编码 |
 | `ICE_POLICY` | `all` 或 `relay`；`relay` 必须配置 TURN |
 
 短令牌开关不是生产安全方案。公开部署前关闭该开关并更换强令牌；仅绑定回环地址，也不能防止反向代理或 SSH 转发把服务暴露出去。
@@ -290,7 +288,7 @@ CARSTREAM_SSH_TARGET='cat@BOARD_IP' bash scripts/sync-board.sh
 
 ## 公网访问与安全
 
-当前入口为 **http://8.130.208.68:7777**，使用 `http`，不是 `https`。用户在明确接受风险后要求此切换，不再继续域名或证书配置。**访问令牌、TURN 凭据及信令明文传输，网页与信令可能遭中间人篡改；这不是与 HTTPS 等价的安全部署。** 原自签证书仅保留供回滚，当前入口不使用它。
+当前入口为 **http://47.117.13.54/**（80 端口），使用 `http`，不是 `https`。用户在明确接受风险后要求此配置，不再继续域名或证书配置。**访问令牌、TURN 凭据及信令明文传输，网页与信令可能遭中间人篡改；这不是与 HTTPS 等价的安全部署。**
 
 在自己电脑终端获取访问令牌，不要把结果贴到公开聊天或日志：
 
@@ -298,17 +296,17 @@ CARSTREAM_SSH_TARGET='cat@BOARD_IP' bash scripts/sync-board.sh
 ssh company 'set -a; . /opt/carstream/private/public-access.env; printf "%s\n" "$CARSTREAM_ACCESS_TOKEN"'
 ```
 
-将结果填入页面的“访问令牌”，点击“开始观看”。旧令牌 `jiangdk` 已失效。云端强令牌与 TURN 密码分别随机生成，摄像头凭据不变；源码和文档不包含这些密钥。
+将结果填入页面的“访问令牌”，点击“开始观看”。云端 `company`（Ubuntu 22.04.5）运行原生 `nginx` 与 `coturn`；TURN 密码重新随机生成并以哈希写入 `/etc/turnserver.conf`，板端访问令牌与摄像头凭据沿用；源码和文档不包含这些密钥。
 
-网页和信令经云端 `7777` → 回环 `17777` → 板端 `8080`；媒体使用独立 TURN `3478/TCP`。访问者不需要加入 Tailscale。公网 UDP 探测超时，当前配置强制两端中继并显式使用 TCP；不是“所有流量都只走 7777”。
+网页和信令经云端 `80` → 回环 `17777` → 板端 `8080`；媒体按 `ICE_POLICY='all'` 优先尝试直连/STUN（`3478/UDP`），打洞不通时自动回退至 `company` 的 TURN 中继（`3478/UDP` 优先，`3478/TCP` 自动兜底，中继端口 `49160-49259/UDP`）。访问者不需要加入 Tailscale。
 
-- 受保护的公网部署应使用 HTTPS；当前独立 HTTP 入口是用户明确接受的例外，`PUBLIC_ORIGIN` 仍严格设为 `http://8.130.208.68:7777`，不能直接清空同源校验。
-- HTTP 代理或 SSH 隧道不会自动转发 WebRTC 媒体；需要独立验证直连或部署 TURN，并检查云安全组和主机防火墙。
-- 使用 `ICE_POLICY='relay'` 和外网浏览器验收 TURN，确认实际收到解码视频且选中的候选对来自中继。
-- 不要直接公开摄像头 RTSP 端口，也不要在公网暴露私有调试 HTTP 服务。
+- 受保护的公网部署应使用 HTTPS；当前独立 HTTP 入口是用户明确接受的例外，`PUBLIC_ORIGIN` 仍严格设为 `http://47.117.13.54`，不能直接清空同源校验。
+- HTTP 代理或 SSH 隧道不会自动转发 WebRTC 媒体；需要独立验证直连或部署 TURN，并检查云安全组（`80/TCP`、`3478/UDP+TCP`、`49160-49259/UDP`）和主机防火墙。
+- 可用强制 `relay` 客户端分别验收 TURN/UDP 与 TURN/TCP 中继，确认实际收到解码视频且选中的候选对来自中继。
+- 不要直接公开摄像头 RTSP 端口，也不要在公网暴露 `127.0.0.1:8081` 本机供流端口或私有调试 HTTP 服务。
 - 当前使用共享访问令牌，不是完整的用户账号、权限管理或生产级防滥用系统。
 - 不要公开 `.env`、完整带凭据的 RTSP/TURN 地址或可能包含凭据的原生调试日志。
 
-部署维护、日志、停止公网入口和恢复 HTTPS 方式见[当前 HTTP 切换记录](docs/deployment.md#public-http-cutover-2026-11-19)；旧证书指纹及原部署见[历史公网说明](docs/deployment.md#public-access-through-alibaba-cloud)。公网基础设施已配置，不代表多浏览器兼容性、断线恢复、容量或长期稳定性已验收；云主机 Ubuntu 18.04 和旧 Docker 仍有独立维护风险。
+部署维护、日志与回滚方式见[company 迁移与双 TURN 记录](docs/deployment.md#cloud-migration-to-company-enp2p33s0-camera-nic-and-dual-turn-fallback-2026-12-18)；旧云机历史记录见[历史公网说明](docs/deployment.md#public-access-through-alibaba-cloud)。公网短测验收通过不代表多浏览器长期连续播放或高并发容量已验收。
 
 设计依据：[Python 与 GStreamer 的职责边界](docs/decisions/implemented/architecture/2026-11-17-python-gstreamer.md)。

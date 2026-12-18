@@ -1,10 +1,10 @@
 listening-port=3478
-listening-ip=172.18.218.246
-relay-ip=172.18.218.246
-external-ip=8.130.208.68/172.18.218.246
+listening-ip=172.16.131.198
+relay-ip=172.16.131.198
+external-ip=47.117.13.54/172.16.131.198
 min-port=49160
 max-port=49259
-realm=carstream-8.130.208.68
+realm=carstream-47.117.13.54
 server-name=carstream
 fingerprint
 lt-cred-mech
@@ -27,6 +27,5 @@ denied-peer-ip=::1
 denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 denied-peer-ip=ff00::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
-log-file=stdout
+syslog
 simple-log
-pidfile=/tmp/turnserver.pid

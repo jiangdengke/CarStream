@@ -1,5 +1,100 @@
 # Deployment and acceptance boundaries
 
+## Cloud migration to company, enP2p33s0 camera NIC and dual TURN fallback (2026-12-18)
+
+The retired cloud host `8.130.208.68` timed out on SSH from the board. At the
+user's request, the public entry was migrated to `company` (`47.117.13.54`,
+private `172.16.131.198`, Ubuntu 22.04.5 LTS) on HTTP port `80`
+(`http://47.117.13.54/`).
+
+Cloud (`company`) changes:
+
+- Created isolated system account `carstream-tunnel` (`/usr/sbin/nologin`,
+  locked password) using the board's existing Ed25519 tunnel public key with
+  `restrict,port-forwarding,permitlisten="127.0.0.1:17777",command="/bin/false"`.
+- Added `/etc/ssh/sshd_config.d/99-zz-carstream-tunnel.conf` (`Match User
+  carstream-tunnel` restricting `AllowTcpForwarding remote`, `GatewayPorts no`,
+  `PermitOpen none`, `PermitTTY no`, `X11Forwarding no`,
+  `AllowAgentForwarding no`, `ClientAliveInterval 15`, `ClientAliveCountMax 3`)
+  validated with `sshd -t` and `sshd -T -C user=carstream-tunnel`, without
+  altering existing `root` tunnels in `99-reverse-tunnel.conf`.
+- Installed and enabled native `nginx` (`0.0.0.0:80` -> `127.0.0.1:17777`,
+  allowlisted routes `/`, `/player.js`, `/style.css`, `/healthz`, `/ws`,
+  rate-limited signaling, gated by `/opt/carstream/config/backend-ready`) and
+  native `coturn` (`172.16.131.198:3478` UDP+TCP,
+  `external-ip=47.117.13.54/172.16.131.198`, UDP relay range `49160-49259`,
+  `realm=carstream-47.117.13.54`, hashed long-term credential in
+  `/etc/turnserver.conf`, private/loopback/multicast peers denied).
+- Stored the existing board access token and newly generated 192-bit TURN
+  credential in `/opt/carstream/private/public-access.env` (mode `0600`).
+
+Board (`linaro@192.168.0.100`, project `/home/linaro/magnet_car_project/cam`)
+changes:
+
+- Camera cable was physically attached to `enP2p33s0` (which was DHCP and
+  disconnected while static `192.168.11.88/24` remained on unused `enP3p49s0`).
+  The user executed the staged migration updating `/etc/netplan/config.yaml` and
+  `/etc/NetworkManager/system-connections/netplan-enP2p33s0.nmconnection` to
+  assign static `192.168.11.88/24` (`ipv4.never-default=true`,
+  `ipv4.dad-timeout=3000`, UUID `8620ea73-0efb-34d4-baf7-1ad68bf00c00`) to
+  `enP2p33s0` and restore `enP3p49s0` to DHCP, without running global
+  `netplan apply` or disturbing default uplink routes.
+- Observed live browser disconnects under forced `TURN/TCP` (`close_code=0` at
+  101.0s and 262.2s): live kernel TCP telemetry captured `Send-Q=361729` bytes
+  on the stalled board TURN/TCP socket, `Recv-Q=104412` on `coturn`, 375 TCP
+  retransmissions (470 KB) on the cloud-to-browser leg, and ~4.2 Mbps RX vs
+  ~3.1 Mbps TX under head-of-line blocking and RTX/keyframe amplification.
+- Verified that `47.117.13.54:3478/UDP` answers STUN from both board and Mac.
+  Extended `carstream/config.py` and `carstream/media.py` so
+  `CARSTREAM_TURN_URL` accepts comma-separated TURN URIs (UDP first, TCP
+  fallback) while `local_only=True` (`127.0.0.1:8081`) still clears all
+  STUN/TURN settings (`iceServers: []`, `iceTransportPolicy: "all"`).
+- During native cleanup testing under `ICE_POLICY=all`, `tests.smoke_cleanup`
+  exposed a 3-FD-per-session leak (`eventfd` + 2 sockets) caused by `libnice`
+  defaulting `upnp=True` and retrying unreachable `192.168.1.1:5000/rootDesc.xml`.
+  Disabled `NiceAgent.upnp` via `nicesrc` in `deep-element-added`.
+- Updated board `.env` to `CARSTREAM_PUBLIC_ORIGIN='http://47.117.13.54'`,
+  `CARSTREAM_STUN_URL='stun://47.117.13.54:3478'`, dual UDP+TCP
+  `CARSTREAM_TURN_URL`, `CARSTREAM_ICE_POLICY='all'`, keeping
+  `CARSTREAM_VIDEO_PROFILE='original'` and `CARSTREAM_LOCAL_PORT='8081'`.
+  Updated `~/.ssh/carstream_cloud_known_hosts` and
+  `~/.config/systemd/user/carstream-tunnel.service` to `47.117.13.54`.
+
+Verification and boundaries:
+
+- Local suite: 38 Python unit tests (10 Linux lifecycle tests skipped on macOS),
+  15 JS player tests, `ruff check`, `node --check`, and `bash -n` pass.
+- Board unit suite and native regressions on live PID `41141`:
+  - `tests.smoke_cleanup` under live `ICE_POLICY=all` + dual UDP/TCP TURN:
+    all 10 closes finalize `pipeline`/`webrtcbin` and hold steady at 17 open FDs.
+  - `tests.smoke_local_feed` (`127.0.0.1:8081/ws`, colleague backend feed):
+    100 decoded `2304x1296` frames, `host/host`, `cloud_ice_servers=0`.
+  - `tests.smoke_retransmission` and `tests.smoke_rtsp`: pass.
+- Public checks against `http://47.117.13.54/`:
+  - `/`, `/player.js`, `/style.css`, `/healthz` return `200`; unknown paths
+    return `404`; foreign Origin returns `403`; valid Origin upgrades (`101`)
+    and delivers `ready` with STUN + TURN/UDP + TURN/TCP in order.
+  - Forced pure TURN/UDP relay over `47.117.13.54`: 25.26s decoded 514 real
+    `2304x1296` frames (`20.3 fps`, max gap `1.521s`); post-UPnP-fix check
+    decoded 60+ frames on both forced UDP relay and forced TCP fallback with
+    zero `rootDesc.xml` warnings.
+- Boundaries: short native relay runs confirm connectivity, UDP/TCP fallback,
+  resource cleanup, and local-feed isolation; they do not constitute a 300s+
+  multi-network browser continuity pass. Public traffic remains plain HTTP by
+  explicit user acceptance.
+
+Rollback backups on the board (mode `0700` under
+`/home/linaro/magnet_car_project/cam/`):
+
+- `.company-migration-backup-20261218/` (prior `.env`, `carstream-tunnel.service`,
+  `carstream_cloud_known_hosts`)
+- `.udp-turn-backup-20261218/` (company TCP-only `.env`)
+- `.dual-turn-backup-20261218/` (prior `.env`, `config.py`, `media.py`, tests)
+- `.camera-net-backup-20261218/` (prior `/etc/netplan/config.yaml` and
+  `netplan-enP3p49s0.nmconnection`)
+- To disable public routing immediately on `company`:
+  `ssh company 'rm -f /opt/carstream/config/backend-ready'`.
+
 ## Current camera network after reboot (2026-11-20)
 
 The user selected `enP3p49s0` with `192.168.11.88/24` for the camera at
