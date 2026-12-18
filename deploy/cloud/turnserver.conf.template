@@ -22,8 +22,8 @@ denied-peer-ip=169.254.0.0-169.254.255.255
 denied-peer-ip=172.16.0.0-172.31.255.255
 denied-peer-ip=192.168.0.0-192.168.255.255
 denied-peer-ip=224.0.0.0-255.255.255.255
-denied-peer-ip=::
-denied-peer-ip=::1
+# Note: omit bare `denied-peer-ip=::` / `::1` on Ubuntu 22.04 coturn 4.5.2,
+# which mis-matches and rejects public IPv4 peers; relay-ip is IPv4-only.
 denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 denied-peer-ip=ff00::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff

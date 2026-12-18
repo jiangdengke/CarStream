@@ -92,6 +92,18 @@ Rollback backups on the board (mode `0700` under
 - `.dual-turn-backup-20261218/` (prior `.env`, `config.py`, `media.py`, tests)
 - `.camera-net-backup-20261218/` (prior `/etc/netplan/config.yaml` and
   `netplan-enP3p49s0.nmconnection`)
+- `.player-backoff-backup-20261218/` (prior `carstream/static/player.js`)
+- Follow-up fix (2026-12-18 13:34 CST):
+  - Removed bare `denied-peer-ip=::` and `denied-peer-ip=::1` from `company`
+    `/etc/turnserver.conf` (backup `/opt/carstream/private/turnserver.conf.bak-20261218-denied-ip`),
+    fixing a `coturn 4.5.2` bug that falsely rejected public IPv4 peers
+    (`36.113.115.3`, `116.233.130.135`) as `denied in the range: ::`. Verified
+    live TURN `CreatePermission` returns `0x0108` for public IPv4 peers while
+    still returning `403` for `192.168.0.100` and `127.0.0.1`.
+  - Lowered `player.js` reconnect backoff cap from `30000 ms` to `2000 ms`
+    (`1 -> 2 -> 2 -> 2` seconds) and atomically deployed the static asset
+    without restarting `carstream.service`; verified `http://47.117.13.54/player.js`
+    SHA-256 matches local (`59bf98e6...`) and all 15 JS player tests pass.
 - To disable public routing immediately on `company`:
   `ssh company 'rm -f /opt/carstream/config/backend-ready'`.
 
