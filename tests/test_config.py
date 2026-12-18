@@ -90,6 +90,57 @@ class ConfigurationTests(unittest.TestCase):
                 turn_url="turns://viewer:secret@relay.example.com:5349?transport=udp",
             ).validate()
 
+    def test_turn_url_supports_comma_separated_udp_and_tcp_fallback_in_order(self):
+        settings = Settings.from_environment(
+            {
+                "CARSTREAM_ACCESS_TOKEN": TOKEN,
+                "CARSTREAM_STUN_URL": "stun://relay.example.com:3478",
+                "CARSTREAM_TURN_URL": (
+                    "turn://viewer:secret%3Avalue@relay.example.com:3478?transport=udp,"
+                    "turn://viewer:secret%3Avalue@relay.example.com:3478?transport=tcp"
+                ),
+                "CARSTREAM_ICE_POLICY": "all",
+            }
+        )
+        self.assertEqual(
+            settings.turn_urls(),
+            (
+                "turn://viewer:secret%3Avalue@relay.example.com:3478?transport=udp",
+                "turn://viewer:secret%3Avalue@relay.example.com:3478?transport=tcp",
+            ),
+        )
+        self.assertEqual(
+            settings.browser_ice_servers(),
+            [
+                {"urls": "stun:relay.example.com:3478"},
+                {
+                    "urls": "turn:relay.example.com:3478?transport=udp",
+                    "username": "viewer",
+                    "credential": "secret:value",
+                },
+                {
+                    "urls": "turn:relay.example.com:3478?transport=tcp",
+                    "username": "viewer",
+                    "credential": "secret:value",
+                },
+            ],
+        )
+        self.assertNotIn("secret", repr(settings))
+
+    def test_turn_url_rejects_empty_or_whitespace_separated_entries(self):
+        for bad_turn in (
+            ",",
+            "turn://viewer:secret@relay.example.com:3478?transport=udp,",
+            ",turn://viewer:secret@relay.example.com:3478?transport=tcp",
+            "turn://viewer:secret@relay.example.com:3478?transport=udp, "
+            "turn://viewer:secret@relay.example.com:3478?transport=tcp",
+            "turn://viewer:secret@relay.example.com:3478?transport=udp,"
+            "turns://viewer:secret@relay.example.com:5349?transport=udp",
+        ):
+            with self.subTest(bad_turn=bad_turn):
+                with self.assertRaisesRegex(ValueError, "TURN_URL"):
+                    Settings(access_token=TOKEN, turn_url=bad_turn).validate()
+
     def test_rtsp_mode_requires_an_explicit_url(self):
         with self.assertRaisesRegex(ValueError, "RTSP_URL"):
             Settings.from_environment({"CARSTREAM_ACCESS_TOKEN": TOKEN, "CARSTREAM_SOURCE": "rtsp"})

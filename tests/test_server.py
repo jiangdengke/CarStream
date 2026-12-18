@@ -189,7 +189,10 @@ class LocalFeedTests(unittest.IsolatedAsyncioTestCase):
             local_port=self.local_port,
             public_origin="https://public.example.com",
             stun_url="stun://relay.example.com:3478",
-            turn_url="turn://viewer:private-turn-secret@relay.example.com:3478?transport=tcp",
+            turn_url=(
+                "turn://viewer:private-turn-secret@relay.example.com:3478?transport=udp,"
+                "turn://viewer:private-turn-secret@relay.example.com:3478?transport=tcp"
+            ),
             ice_policy="relay",
         )
 
@@ -230,6 +233,7 @@ class LocalFeedTests(unittest.IsolatedAsyncioTestCase):
             replace(self.settings, host="127.0.0.1", local_port=0, public_origin="",
                     stun_url="", turn_url="", ice_policy="all"),
         )
+        self.assertEqual(self.session_settings[0].turn_urls(), ())
         await websocket.send_json({"type": "answer", "sdp": "local-answer"})
         await websocket.send_json({"type": "ice", "candidate": "local-host-candidate", "sdpMLineIndex": 0})
         await websocket.send_json({"type": "invalid"})
@@ -267,6 +271,14 @@ class LocalFeedTests(unittest.IsolatedAsyncioTestCase):
         ready = await websocket.receive_json()
         self.assertEqual(ready["iceTransportPolicy"], "relay")
         self.assertEqual(ready["iceServers"], self.settings.browser_ice_servers())
+        self.assertEqual(
+            [server["urls"] for server in ready["iceServers"]],
+            [
+                "stun:relay.example.com:3478",
+                "turn:relay.example.com:3478?transport=udp",
+                "turn:relay.example.com:3478?transport=tcp",
+            ],
+        )
         self.assertEqual(self.session_settings[0], self.settings)
         await websocket.close()
 

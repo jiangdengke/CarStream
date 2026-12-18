@@ -162,10 +162,9 @@ class CameraSession:
         self.webrtc.set_property("bundle-policy", GstWebRTC.WebRTCBundlePolicy.MAX_BUNDLE)
         if self.settings.stun_url:
             self.webrtc.set_property("stun-server", self.settings.stun_url)
-        if self.settings.turn_url and not self.webrtc.emit(
-            "add-turn-server", self.settings.turn_url
-        ):
-            raise MediaError("TURN configuration was rejected")
+        for turn_url in self.settings.turn_urls():
+            if not self.webrtc.emit("add-turn-server", turn_url):
+                raise MediaError("TURN configuration was rejected")
         if self.settings.ice_policy == "relay":
             self.webrtc.set_property(
                 "ice-transport-policy", GstWebRTC.WebRTCICETransportPolicy.RELAY

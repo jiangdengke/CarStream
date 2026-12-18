@@ -95,30 +95,40 @@ class Settings:
                 raise ValueError("CARSTREAM_STUN_URL must use stun://host:port")
             _ = parsed.port
         if self.turn_url:
-            parsed = urlsplit(self.turn_url)
-            if (
-                parsed.scheme not in {"turn", "turns"}
-                or not parsed.hostname
-                or not parsed.username
-                or not parsed.password
-                or parsed.path
-                or parsed.fragment
-                or parsed.query not in {"", "transport=udp", "transport=tcp"}
-                or (parsed.scheme == "turns" and parsed.query == "transport=udp")
-            ):
-                raise ValueError(
-                    "CARSTREAM_TURN_URL must use turn[s]://username:password@host:port"
-                    " with optional ?transport=udp or ?transport=tcp (turns requires TCP)"
-                )
-            _ = parsed.port
-        if self.ice_policy == "relay" and not self.turn_url:
+            for entry in self._raw_turn_urls():
+                if not entry or any(character.isspace() for character in entry):
+                    raise ValueError(
+                        "CARSTREAM_TURN_URL must not contain empty entries or whitespace"
+                    )
+                parsed = urlsplit(entry)
+                if (
+                    parsed.scheme not in {"turn", "turns"}
+                    or not parsed.hostname
+                    or not parsed.username
+                    or not parsed.password
+                    or parsed.path
+                    or parsed.fragment
+                    or parsed.query not in {"", "transport=udp", "transport=tcp"}
+                    or (parsed.scheme == "turns" and parsed.query == "transport=udp")
+                ):
+                    raise ValueError(
+                        "CARSTREAM_TURN_URL must use turn[s]://username:password@host:port"
+                        " with optional ?transport=udp or ?transport=tcp (turns requires TCP)"
+                    )
+                _ = parsed.port
+        if self.ice_policy == "relay" and not self.turn_urls():
             raise ValueError("Relay policy requires CARSTREAM_TURN_URL")
+
+    def _raw_turn_urls(self):
+        return tuple(self.turn_url.split(",")) if self.turn_url else ()
+
+    def turn_urls(self):
+        return self._raw_turn_urls()
 
     def browser_ice_servers(self):
         servers = []
-        for address in [self.stun_url, self.turn_url]:
-            if not address:
-                continue
+        addresses = ([self.stun_url] if self.stun_url else []) + list(self.turn_urls())
+        for address in addresses:
             parsed = urlsplit(address)
             hostname = parsed.hostname
             if ":" in hostname:
