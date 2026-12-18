@@ -40,7 +40,7 @@ function stopSession(session, reason, retry = true) {
       reconnectTimer = null;
       startSession();
     }, reconnectDelay);
-    reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+    reconnectDelay = Math.min(reconnectDelay * 2, 2000);
   }
 }
 

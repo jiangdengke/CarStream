@@ -147,7 +147,7 @@ test("retired UI markers are removed without navigation, automatic connection or
 test("one Connect retries signaling failures with capped backoff and no duplicate attempts", async () => {
   const player = createPlayer();
   await player.connect();
-  const delays = [1000, 2000, 4000, 8000, 16000, 30000, 30000];
+  const delays = [1000, 2000, 2000, 2000, 2000];
   for (const delay of delays) {
     const socket = player.sockets.at(-1);
     const previousCount = player.sockets.length;
