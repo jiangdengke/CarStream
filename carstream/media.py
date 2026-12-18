@@ -268,10 +268,19 @@ class CameraSession:
 
     def _configure_webrtc_element(self, _webrtc, _sub_bin, element):
         factory = element.get_factory()
-        if factory is not None and factory.get_name() == "rtprtxsend":
+        if factory is None:
+            return
+        name = factory.get_name()
+        if name == "rtprtxsend":
             # The GStreamer default keeps only 100 packets. At this stream's
             # measured rate that is shorter than a brief relay interruption.
             element.set_property("max-size-packets", RTX_CACHE_PACKETS)
+        elif name == "nicesrc":
+            # Avoid GUPnP-IGD router discovery under ICE_POLICY=all: it retries
+            # unreachable local routers and retains sockets across closed sessions.
+            agent = element.get_property("agent")
+            if agent is not None and agent.find_property("upnp") is not None:
+                agent.set_property("upnp", False)
 
     def _emit(self, event):
         def deliver():
